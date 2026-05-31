@@ -1,5 +1,8 @@
 == Yubico PAM module
 
+*Upstream archived February 2025. See link:UPSTREAM_EOL_STATUS.md[UPSTREAM_EOL_STATUS.md]
+for ecosystem EOL status, YubiCloud outlook, and hardware OTP support timeline.*
+
 The Yubico PAM module provides an easy way to integrate the YubiKey
 into your existing user authentication infrastructure. PAM is used by
 GNU/Linux, Solaris and Mac OS X for user authentication, and by other
