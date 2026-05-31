@@ -771,7 +771,7 @@ do_challenge_response(pam_handle_t *pamh, struct cfg *cfg, const char *username)
   }
 
   if (! write_chalresp_state (f, &state))
-    goto out;
+    goto restpriv_out;
   if (fclose(f) < 0) {
     f = NULL;
     goto restpriv_out;
@@ -819,6 +819,9 @@ restpriv_out:
 
   if (f)
     fclose(f);
+
+  if (ret != PAM_SUCCESS && tmpfile)
+    unlink(tmpfile);
 
   free(userfile);
   free(tmpfile);
