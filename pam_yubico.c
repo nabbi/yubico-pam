@@ -1138,6 +1138,11 @@ pam_sm_authenticate (pam_handle_t * pamh,
 	      goto done;
 	    }
 	  urls[templates] = strdup(part);
+	  if (! urls[templates])
+	    {
+	      retval = PAM_BUF_ERR;
+	      goto done;
+	    }
 	  templates++;
 	}
       rc = ykclient_set_url_bases (ykc, templates, (const char **)urls);
