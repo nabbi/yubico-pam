@@ -306,8 +306,22 @@ check_user_token (const char *authfile,
   while (fgets (buf, 1024, opwfile))
     {
       char *saveptr = NULL;
-      if (buf[strlen (buf) - 1] == '\n')
-	buf[strlen (buf) - 1] = '\0';
+      size_t buflen = strlen(buf);
+
+      /* Detect a truncated read: buffer is full and no newline was found.
+       * Consume the rest of the line so the next fgets starts on a fresh
+       * line rather than reading mid-token from the previous one. */
+      if (buflen == 1023 && buf[buflen - 1] != '\n') {
+          int c;
+          while ((c = fgetc(opwfile)) != EOF && c != '\n')
+              ;
+          if(verbose)
+              D (debug_file, "Skipping long line (> 1023 bytes) in authfile");
+          continue;
+      }
+
+      if (buf[buflen - 1] == '\n')
+	buf[buflen - 1] = '\0';
       if (buf[0] == '#') {
           /* This is a comment and we may skip it. */
           if(verbose)
