@@ -123,160 +123,127 @@ check_user_token_mysql(const char *mysql_server,
       int verbose,
       FILE *debug_file)
 {
-
   int retval = AUTH_ERROR;
-  int fd;
-  struct stat st;
-  FILE *opwfile;
+  int lib_initialized = 0;
   MYSQL *con = NULL;
-  MYSQL_STMT *stmt;
+  MYSQL_STMT *stmt = NULL;
   MYSQL_BIND ps_params[2];
   MYSQL_BIND bind[1];
   long unsigned int str_username;
   long unsigned int str_otp;
   long unsigned int length;
   int int_data;
-  int row_count;
 
-  if(mysql_library_init(0, NULL, NULL)){
-    if(verbose){
-      D (debug_file, "could not initialize MySQL client library");
-    }
+  const char *sql  = "SELECT count(username) FROM yubikey_mappings WHERE username = ?;";
+  const char *sql2 = "SELECT count(username) FROM yubikey_mappings WHERE username = ? and otp_id = ?;";
 
+  if (mysql_library_init(0, NULL, NULL)) {
+    if (verbose)
+      D(debug_file, "could not initialize MySQL client library");
     return retval;
   }
+  lib_initialized = 1;
 
-  con = mysql_init(con);
-  if(!con) {
-    if(verbose)
-	  D (debug_file, "out of memorys");
-    return retval;
+  con = mysql_init(NULL);
+  if (!con) {
+    if (verbose)
+      D(debug_file, "out of memory");
+    goto cleanup;
   }
 
-  if(mysql_real_connect(con, mysql_server,mysql_user,mysql_password,mysql_database, mysql_port, NULL, 0) == NULL)
-  {
-    if(verbose)
-	  D (debug_file, "Connection failed ...");
-    return retval;
+  if (mysql_real_connect(con, mysql_server, mysql_user, mysql_password,
+                         mysql_database, mysql_port, NULL, 0) == NULL) {
+    if (verbose)
+      D(debug_file, "Connection failed ...");
+    goto cleanup;
   }
 
   stmt = mysql_stmt_init(con);
-  if(!stmt)
-  {
-    if(verbose)
-    D (debug_file, "Connection failed ... 2");
-    return retval;
+  if (!stmt) {
+    if (verbose)
+      D(debug_file, "mysql_stmt_init() failed");
+    goto cleanup;
   }
 
-  const char *sql = "SELECT count(username) FROM yubikey_mappings WHERE username = ?;";
-  const char *sql2 = "SELECT count(username) FROM yubikey_mappings WHERE username = ? and otp_id = ?;";
-
-  if(otp_id == NULL)
-  {
-    if(mysql_stmt_prepare(stmt, sql, strlen(sql)))
-    {
-      if(verbose)
-	    D (debug_file, "mysql_stmt_prepare() failed %s", mysql_stmt_error(stmt));
-      return retval;
+  if (otp_id == NULL) {
+    if (mysql_stmt_prepare(stmt, sql, strlen(sql))) {
+      if (verbose)
+        D(debug_file, "mysql_stmt_prepare() failed %s", mysql_stmt_error(stmt));
+      goto cleanup;
     }
-  }else{
-    if(mysql_stmt_prepare(stmt, sql2, strlen(sql2)))
-    {
-      if(verbose)
-	    D (debug_file, "mysql_stmt_prepare() failed %s", mysql_stmt_error(stmt));
-      return retval;
+  } else {
+    if (mysql_stmt_prepare(stmt, sql2, strlen(sql2))) {
+      if (verbose)
+        D(debug_file, "mysql_stmt_prepare() failed %s", mysql_stmt_error(stmt));
+      goto cleanup;
     }
   }
 
   str_username = strlen(username);
   memset(ps_params, 0, sizeof(ps_params));
-  ps_params[0].buffer_type = MYSQL_TYPE_STRING;
-  ps_params[0].buffer = (char *)username;
+  ps_params[0].buffer_type   = MYSQL_TYPE_STRING;
+  ps_params[0].buffer        = (char *)username;
   ps_params[0].buffer_length = str_username;
-  ps_params[0].length = &str_username;
+  ps_params[0].length        = &str_username;
 
-  if(otp_id != NULL)
-  {
-    str_otp= strlen(otp_id);
-    ps_params[1].buffer_type = MYSQL_TYPE_STRING;
-    ps_params[1].buffer = (char *)otp_id;
+  if (otp_id != NULL) {
+    str_otp = strlen(otp_id);
+    ps_params[1].buffer_type   = MYSQL_TYPE_STRING;
+    ps_params[1].buffer        = (char *)otp_id;
     ps_params[1].buffer_length = str_otp;
-    ps_params[1].length = &str_otp;
+    ps_params[1].length        = &str_otp;
   }
 
-  if(mysql_stmt_bind_param(stmt, ps_params))
-  {
-    if(verbose)
-    D (debug_file, "mysql_stmt_bind_param() failed %s", mysql_stmt_error(stmt));
-    return retval;
+  if (mysql_stmt_bind_param(stmt, ps_params)) {
+    if (verbose)
+      D(debug_file, "mysql_stmt_bind_param() failed %s", mysql_stmt_error(stmt));
+    goto cleanup;
   }
 
-  if(mysql_stmt_execute(stmt))
-  {
-    if(verbose)
-    D (debug_file, "mysql_stmt_execute() failed %s", mysql_stmt_error(stmt));
-    return retval;
+  if (mysql_stmt_execute(stmt)) {
+    if (verbose)
+      D(debug_file, "mysql_stmt_execute() failed %s", mysql_stmt_error(stmt));
+    goto cleanup;
   }
 
   memset(bind, 0, sizeof(bind));
   bind[0].buffer_type = MYSQL_TYPE_LONG;
-  bind[0].buffer = (char *)&int_data;
-  bind[0].length = &length;
+  bind[0].buffer      = (char *)&int_data;
+  bind[0].length      = &length;
 
-  if(mysql_stmt_bind_result(stmt, bind))
-  {
-    if(verbose)
-    D (debug_file, "mysql_stmt_bind_result() failed %s", mysql_stmt_error(stmt));
+  if (mysql_stmt_bind_result(stmt, bind)) {
+    if (verbose)
+      D(debug_file, "mysql_stmt_bind_result() failed %s", mysql_stmt_error(stmt));
+    goto cleanup;
   }
 
-  if(mysql_stmt_store_result(stmt))
-  {
-    if(verbose)
-    D (debug_file, "mysql_stmt_store_result() failed %s", mysql_stmt_error(stmt));
-    return retval;
+  if (mysql_stmt_store_result(stmt)) {
+    if (verbose)
+      D(debug_file, "mysql_stmt_store_result() failed %s", mysql_stmt_error(stmt));
+    goto cleanup;
   }
 
-  while(!mysql_stmt_fetch(stmt))
-  {
-    if(bind[0].is_null_value)
-    {
-      D (debug_file, "mysql_stmt_fetch() failed");
-    }
-    else
-    {
-      if(otp_id != NULL){
-        if(int_data)
-        {
-          return AUTH_FOUND;
-        }
-        else
-        {
-          return AUTH_NOT_FOUND;
-        }
-      }
-      else if(otp_id == NULL)
-      {
-        if(int_data)
-        {
-          return AUTH_NOT_FOUND;
-        }
-        else
-        {
-          return AUTH_NO_TOKENS;
-        }
-      }
+  while (!mysql_stmt_fetch(stmt)) {
+    if (bind[0].is_null_value) {
+      D(debug_file, "mysql_stmt_fetch() returned NULL value");
+    } else {
+      if (otp_id != NULL)
+        retval = int_data ? AUTH_FOUND : AUTH_NOT_FOUND;
+      else
+        retval = int_data ? AUTH_NOT_FOUND : AUTH_NO_TOKENS;
+      break;
     }
   }
 
-  if(mysql_stmt_close(stmt))
-  {
-    if(verbose)
-    D (debug_file, "mysql_stmt_close() failed %s", mysql_stmt_error(stmt));
-    return retval;
+cleanup:
+  if (stmt) {
+    if (mysql_stmt_close(stmt) && verbose)
+      D(debug_file, "mysql_stmt_close() failed");
   }
-
-  mysql_close(con);
-  mysql_library_end();
+  if (con)
+    mysql_close(con);
+  if (lib_initialized)
+    mysql_library_end();
 
   return retval;
 }
