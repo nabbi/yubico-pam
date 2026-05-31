@@ -1276,6 +1276,22 @@ pam_sm_authenticate (pam_handle_t * pamh,
   else
     password = NULL;
 
+  /* Validate the OTP consists only of modhex characters before sending
+   * it to the validation server. A non-modhex OTP (e.g. containing '&'
+   * or '=') could corrupt the HTTP query string built by ykclient. */
+  {
+    static const char modhex[] = "cbdefghijklnrtuv";
+    size_t otp_len = strlen(otp);
+    size_t k;
+    for (k = 0; k < otp_len; k++) {
+      if (strchr(modhex, otp[k]) == NULL) {
+        DBG("OTP contains non-modhex character at position %zu: 0x%02x", k, (unsigned char)otp[k]);
+        retval = PAM_AUTH_ERR;
+        goto done;
+      }
+    }
+  }
+
   /* authorize the user with supplied token id */
   if (cfg->ldapserver != NULL || cfg->ldap_uri != NULL)
     valid_token = authorize_user_token_ldap (cfg, user, otp_id, pamh);
