@@ -68,7 +68,7 @@ int check_user_token(const char *authfile, const char *username, const char *otp
 #define CR_RESPONSE_SIZE	20
 #define CR_SALT_SIZE      32
 
-#define CR_DEFAULT_ITERATIONS 10000
+#define CR_DEFAULT_ITERATIONS 100000
 
 struct chalresp_state {
   char challenge[CR_CHALLENGE_SIZE];
