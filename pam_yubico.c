@@ -96,6 +96,15 @@
 #define MAX_TOKEN_ID_LEN 16u
 #define DEFAULT_TOKEN_ID_LEN 12u
 
+/* Upper bound on the untrusted prompt input (optionally "systempassword" +
+ * public ID + OTP). The OTP-bearing tail is fixed-length; the only variable
+ * part is a leading system password. Linux-PAM already caps conversation
+ * responses at PAM_MAX_RESP_SIZE (512), but PAM_AUTHTOK supplied by a prior
+ * module via try_first_pass/use_first_pass is not bounded, so we refuse to
+ * process pathologically long input here. This bounds memory use and keeps
+ * the length arithmetic below well clear of any integer-range surprises. */
+#define MAX_PROMPT_INPUT_LEN 1024u
+
 #define TMPFILE_SUFFIX ".XXXXXX"
 
 enum key_mode {
@@ -1023,7 +1032,7 @@ pam_sm_authenticate (pam_handle_t * pamh,
   char otp[MAX_TOKEN_ID_LEN + TOKEN_OTP_LEN + 1] = { 0 };
   char otp_id[MAX_TOKEN_ID_LEN + 1] = { 0 };
   size_t password_len = 0;
-  int skip_bytes = 0;
+  size_t skip_bytes = 0;
   int valid_token = 0;
   struct pam_conv *conv;
   const struct pam_message *pmsg[1];
@@ -1252,14 +1261,28 @@ pam_sm_authenticate (pam_handle_t * pamh,
 
   password_len = strlen (password);
 
+  /* Reject pathologically long input up front. The only legitimately variable
+   * part of the field is a leading system password; everything beyond that is
+   * the fixed-length public ID + OTP. Anything past MAX_PROMPT_INPUT_LEN is not
+   * a real credential and is refused before we allocate or index based on it. */
+  if (password_len > MAX_PROMPT_INPUT_LEN)
+    {
+      DBG ("Input too long (%zu bytes, max %u) — refusing to process",
+	   password_len, MAX_PROMPT_INPUT_LEN);
+      retval = PAM_AUTH_ERR;
+      goto done;
+    }
+
   /* In case the input was systempassword+OTP, we want to skip over
-     "systempassword" when copying the token_id and OTP to separate buffers */
+     "systempassword" when copying the token_id and OTP to separate buffers.
+     skip_bytes is size_t and password_len is bounded above, so the subtraction
+     below is always non-negative and free of signed-truncation surprises. */
   if(password_len > cfg->token_id_length + TOKEN_OTP_LEN)
     {
       skip_bytes = password_len - (cfg->token_id_length + TOKEN_OTP_LEN);
     }
 
-  DBG ("Skipping first %i bytes. Length is %zu, token_id set to %u and token OTP always %u.",
+  DBG ("Skipping first %zu bytes. Length is %zu, token_id set to %u and token OTP always %u.",
 	skip_bytes, password_len, cfg->token_id_length, TOKEN_OTP_LEN);
 
   /* Copy full YubiKey output (public ID + OTP) into otp */
@@ -1267,32 +1290,9 @@ pam_sm_authenticate (pam_handle_t * pamh,
   /* Copy only public ID into otp_id. Destination buffer is zeroed. */
   strncpy (otp_id, password + skip_bytes, cfg->token_id_length);
 
-  /* user entered their system password followed by generated OTP? */
-  if (password_len > TOKEN_OTP_LEN + cfg->token_id_length)
-    {
-      onlypasswd = strdup (password);
-
-      if (! onlypasswd) {
-	retval = PAM_BUF_ERR;
-	goto done;
-      }
-
-      onlypasswd[password_len - (TOKEN_OTP_LEN + cfg->token_id_length)] = '\0';
-
-      DBG ("Extracted a probable system password entered before the OTP - "
-	    "setting item PAM_AUTHTOK");
-
-      retval = pam_set_item (pamh, PAM_AUTHTOK, onlypasswd);
-      if (retval != PAM_SUCCESS)
-	{
-	  DBG ("set_item returned error: %s", pam_strerror (pamh, retval));
-	  goto done;
-	}
-    }
-  else
-    password = NULL;
-
-  /* Validate OTP format before any token lookup or network call:
+  /* Validate OTP format BEFORE any token lookup, network call, or mutation of
+   * shared PAM state (PAM_AUTHTOK). Failing closed here means crafted garbage
+   * never causes us to push a bogus "system password" to downstream modules.
    *  1. Must be exactly token_id_length + TOKEN_OTP_LEN chars — a YubiKey
    *     always emits a fixed-length modhex string; anything shorter cannot
    *     be a valid OTP and may include only the user's system password.
@@ -1322,6 +1322,33 @@ pam_sm_authenticate (pam_handle_t * pamh,
       }
     }
   }
+
+  /* OTP is well-formed. If the user typed their system password ahead of the
+   * OTP, extract that prefix and hand it to the rest of the stack. This runs
+   * only after validation so PAM_AUTHTOK is never set for malformed input. */
+  if (password_len > TOKEN_OTP_LEN + cfg->token_id_length)
+    {
+      onlypasswd = strdup (password);
+
+      if (! onlypasswd) {
+	retval = PAM_BUF_ERR;
+	goto done;
+      }
+
+      onlypasswd[password_len - (TOKEN_OTP_LEN + cfg->token_id_length)] = '\0';
+
+      DBG ("Extracted a probable system password entered before the OTP - "
+	    "setting item PAM_AUTHTOK");
+
+      retval = pam_set_item (pamh, PAM_AUTHTOK, onlypasswd);
+      if (retval != PAM_SUCCESS)
+	{
+	  DBG ("set_item returned error: %s", pam_strerror (pamh, retval));
+	  goto done;
+	}
+    }
+  else
+    password = NULL;
 
   /* authorize the user with supplied token id */
   if (cfg->ldapserver != NULL || cfg->ldap_uri != NULL)
