@@ -358,12 +358,23 @@ authorize_user_token_ldap (struct cfg *cfg,
 
   /* Allocation of memory for search strings depending on input size */
   if (cfg->user_attr && cfg->yubi_attr && cfg->ldapdn) {
-    i = (strlen(cfg->user_attr) + strlen(cfg->ldapdn) + strlen(user) + 3) * sizeof(char);
-    if ((find = malloc(i)) == NULL) {
-      DBG ("Failed allocating %zu bytes", i);
+    /* Escape the username per RFC 4514 before embedding it in the DN.
+     * A raw username containing ',', '+', '=', etc. would produce a
+     * structurally different DN and could redirect the search to an
+     * arbitrary LDAP tree node. */
+    char *user_dn_escaped = rfc4514_escape_dn_value(user);
+    if (!user_dn_escaped) {
+      DBG ("Failed to allocate memory for DN-escaped username");
       goto done;
     }
-    j = snprintf (find, i, "%s=%s,%s", cfg->user_attr, user, cfg->ldapdn);
+    i = (strlen(cfg->user_attr) + strlen(cfg->ldapdn) + strlen(user_dn_escaped) + 3) * sizeof(char);
+    if ((find = malloc(i)) == NULL) {
+      DBG ("Failed allocating %zu bytes", i);
+      free(user_dn_escaped);
+      goto done;
+    }
+    j = snprintf (find, i, "%s=%s,%s", cfg->user_attr, user_dn_escaped, cfg->ldapdn);
+    free(user_dn_escaped);
     if (j < 0 || j >= i) {
       DBG ("Failed to format string");
       goto done;

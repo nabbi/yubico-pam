@@ -843,3 +843,66 @@ char* rfc4515_replace(const char* in)
         rfc4515_length(in, result);
     return result;
 }
+
+/*
+ * RFC 4514 escaping for LDAP Distinguished Name attribute values.
+ * Special characters that must be escaped: ' ', '#' (at start),
+ * and ,+"\\<>;= anywhere.  Non-printable chars become \XX.
+ *
+ * Returns a newly allocated string, or NULL on allocation failure.
+ * The caller must free() the result.
+ */
+char *rfc4514_escape_dn_value(const char *in)
+{
+    const char specials[] = ",+\"\\<>;=";
+    size_t len = 0;
+    size_t inlen;
+    const char *p;
+    char *out, *q;
+    size_t i;
+
+    if (!in)
+        return NULL;
+
+    inlen = strlen(in);
+
+    /* Calculate output length */
+    for (i = 0; i < inlen; i++) {
+        unsigned char c = (unsigned char)in[i];
+        if (c < 0x20 || c > 0x7e)
+            len += 3;  /* \XX */
+        else if (strchr(specials, c) != NULL)
+            len += 2;  /* \c */
+        else if ((i == 0 && (c == ' ' || c == '#')) ||
+                 (i == inlen - 1 && c == ' '))
+            len += 2;  /* \<space> or \# */
+        else
+            len += 1;
+    }
+
+    out = malloc(len + 1);
+    if (!out)
+        return NULL;
+
+    q = out;
+    p = in;
+    for (i = 0; i < inlen; i++) {
+        unsigned char c = (unsigned char)*p++;
+        if (c < 0x20 || c > 0x7e) {
+            *q++ = '\\';
+            *q++ = "0123456789abcdef"[c >> 4];
+            *q++ = "0123456789abcdef"[c & 0xf];
+        } else if (strchr(specials, c) != NULL) {
+            *q++ = '\\';
+            *q++ = (char)c;
+        } else if ((i == 0 && (c == ' ' || c == '#')) ||
+                   (i == inlen - 1 && c == ' ')) {
+            *q++ = '\\';
+            *q++ = (char)c;
+        } else {
+            *q++ = (char)c;
+        }
+    }
+    *q = '\0';
+    return out;
+}
