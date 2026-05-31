@@ -639,6 +639,12 @@ do_challenge_response(pam_handle_t *pamh, struct cfg *cfg, const char *username)
       goto restpriv_out;
   }
 
+  if (st.st_mode & (S_IWGRP | S_IWOTH)) {
+      DBG ("%s has unsafe permissions (group/world writable)", userfile);
+      close(fd);
+      goto restpriv_out;
+  }
+
   f = fdopen(fd, "r");
   if (f == NULL) {
       DBG ("fdopen: %s", strerror(errno));

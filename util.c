@@ -294,6 +294,17 @@ check_user_token (const char *authfile,
       return retval;
   }
 
+  /* Refuse to read an authfile that is writable by group or other.
+   * A world-writable mapping file lets any local user add their own
+   * token and authenticate as anyone — matching OpenSSH's behavior
+   * for authorized_keys. */
+  if (st.st_mode & (S_IWGRP | S_IWOTH)) {
+      if(verbose)
+          D (debug_file, "%s has unsafe permissions (group/world writable)", authfile);
+      close(fd);
+      return retval;
+  }
+
   opwfile = fdopen(fd, "r");
   if (opwfile == NULL) {
       if(verbose)
