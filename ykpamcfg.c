@@ -148,7 +148,7 @@ do_add_hmac_chalresp(YK_KEY *yk, uint8_t slot, bool verbose, char *output_dir, u
   CR_STATE state;
   int ret = 0;
   unsigned int response_len;
-  char *fn;
+  char *fn = NULL;
   struct passwd *p;
   int fd;
   FILE *f = NULL;
@@ -202,11 +202,6 @@ do_add_hmac_chalresp(YK_KEY *yk, uint8_t slot, bool verbose, char *output_dir, u
     goto out;
   }
 
-  if (stat(fn, &st) == 0) {
-    fprintf(stderr, "File %s already exists, refusing to overwrite.\n", fn);
-    goto out;
-  }
-
   if (generate_random(state.challenge, CR_CHALLENGE_SIZE)) {
     fprintf (stderr, "Failed to get %i bytes of random data\n", CR_CHALLENGE_SIZE);
     goto out;
@@ -250,9 +245,15 @@ do_add_hmac_chalresp(YK_KEY *yk, uint8_t slot, bool verbose, char *output_dir, u
 
   umask(077);
 
-  fd = open (fn, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC | O_NOFOLLOW | O_NOCTTY, S_IRUSR | S_IWUSR);
+  /* Use O_EXCL to atomically refuse overwriting an existing file.
+   * The previous stat()+open() sequence had a TOCTOU window where an
+   * attacker could create the file between the two calls. */
+  fd = open (fn, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC | O_NOFOLLOW | O_NOCTTY, S_IRUSR | S_IWUSR);
   if (fd < 0) {
-    fprintf (stderr, "Failed to open '%s' for writing: %s\n", fn, strerror (errno));
+    if (errno == EEXIST)
+      fprintf (stderr, "File %s already exists, refusing to overwrite.\n", fn);
+    else
+      fprintf (stderr, "Failed to open '%s' for writing: %s\n", fn, strerror (errno));
     goto out;
   }
   f = fdopen (fd, "w");
@@ -274,6 +275,7 @@ do_add_hmac_chalresp(YK_KEY *yk, uint8_t slot, bool verbose, char *output_dir, u
   if (f)
     fclose (f);
 
+  free(fn);
   return ret;
 }
 
