@@ -680,13 +680,15 @@ do_challenge_response(pam_handle_t *pamh, struct cfg *cfg, const char *username)
         (unsigned char*)buf, response_len, &prf_method);
   }
 
-  if (memcmp(buf, state.response, state.response_len) == 0) {
-    ret = PAM_SUCCESS;
-  } else {
+  if (memcmp(buf, state.response, state.response_len) != 0) {
     DBG("Unexpected response: %s", response_hex);
     goto out;
   }
 
+  /* auth_ok: response matched — but we must successfully write the new
+   * challenge before returning success, otherwise C/R degrades to a
+   * static credential on the next login attempt. ret stays PAM_AUTH_ERR
+   * until the rename(2) below succeeds. */
   DBG("Got the expected response, generating new challenge (%u bytes).", CR_CHALLENGE_SIZE);
 
   errstr = "Error generating new challenge, please check syslog or contact your system administrator";
@@ -774,6 +776,7 @@ do_challenge_response(pam_handle_t *pamh, struct cfg *cfg, const char *username)
   }
 
   DBG(("Challenge-response success!"));
+  ret = PAM_SUCCESS;
   errstr = NULL;
   errno = 0;
   yk_errno = 0;
