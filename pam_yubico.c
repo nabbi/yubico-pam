@@ -386,7 +386,7 @@ authorize_user_token_ldap (struct cfg *cfg,
     rc = ldap_simple_bind_s (ld, find, bind_password);
   } else if (cfg->ldap_bind_user && cfg->ldap_bind_password) {
     /* Bind with a provided username and password */
-    DBG ("try bind with: %s:[%s]", cfg->ldap_bind_user, cfg->ldap_bind_password);
+    DBG ("try bind with: %s:[***]", cfg->ldap_bind_user);
     rc = ldap_simple_bind_s (ld, cfg->ldap_bind_user, cfg->ldap_bind_password);
   } else {
     DBG ("try anonymous bind");
@@ -973,7 +973,7 @@ parse_cfg (int flags, int argc, const char **argv, struct cfg *cfg)
   DBG ("ldap_uri=%s", cfg->ldap_uri ? cfg->ldap_uri : "(null)");
   DBG ("ldap_connection_timeout=%d", cfg->ldap_connection_timeout);
   DBG ("ldap_bind_user=%s", cfg->ldap_bind_user ? cfg->ldap_bind_user : "(null)");
-  DBG ("ldap_bind_password=%s", cfg->ldap_bind_password ? cfg->ldap_bind_password : "(null)");
+  DBG ("ldap_bind_password=%s", cfg->ldap_bind_password ? "***" : "(null)");
   DBG ("ldap_filter=%s", cfg->ldap_filter ? cfg->ldap_filter : "(null)");
   DBG ("ldap_cacertfile=%s", cfg->ldap_cacertfile ? cfg->ldap_cacertfile : "(null)");
   DBG ("ldapdn=%s", cfg->ldapdn ? cfg->ldapdn : "(null)");
