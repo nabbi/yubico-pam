@@ -776,8 +776,12 @@ size_t filter_result_len(const char *filter, const char *user, char *output) {
 
 char *filter_printf(const char *filter, const char *user) {
   char *user_rfc4515 = rfc4515_replace(user);
-  char *result = malloc(filter_result_len(filter, user_rfc4515, NULL));
-  filter_result_len(filter, user_rfc4515, result);
+  char *result;
+  if (!user_rfc4515)
+    return NULL;
+  result = malloc(filter_result_len(filter, user_rfc4515, NULL));
+  if (result)
+    filter_result_len(filter, user_rfc4515, result);
   free(user_rfc4515);
   return result;
 }
@@ -835,6 +839,7 @@ size_t rfc4515_length (const char* in, char* out)
 char* rfc4515_replace(const char* in)
 {
     char* result = (char*)malloc(rfc4515_length(in, NULL));
-    rfc4515_length (in, result);
+    if (result)
+        rfc4515_length(in, result);
     return result;
 }
