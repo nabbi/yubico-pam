@@ -1292,16 +1292,31 @@ pam_sm_authenticate (pam_handle_t * pamh,
   else
     password = NULL;
 
-  /* Validate the OTP consists only of modhex characters before sending
-   * it to the validation server. A non-modhex OTP (e.g. containing '&'
-   * or '=') could corrupt the HTTP query string built by ykclient. */
+  /* Validate OTP format before any token lookup or network call:
+   *  1. Must be exactly token_id_length + TOKEN_OTP_LEN chars — a YubiKey
+   *     always emits a fixed-length modhex string; anything shorter cannot
+   *     be a valid OTP and may include only the user's system password.
+   *  2. Every character must be in the modhex alphabet (cbdefghijklnrtuv).
+   *     Non-modhex input (digits, uppercase, symbols) means the field does
+   *     not contain an OTP — rejecting here prevents password fragments
+   *     from reaching the Yubico validation server. */
   {
     static const char modhex[] = "cbdefghijklnrtuv";
     size_t otp_len = strlen(otp);
+    size_t expected_len = cfg->token_id_length + TOKEN_OTP_LEN;
     size_t k;
+
+    if (otp_len != expected_len) {
+      DBG("OTP has wrong length (%zu, expected %zu) — not a valid YubiKey OTP",
+          otp_len, expected_len);
+      retval = PAM_AUTH_ERR;
+      goto done;
+    }
+
     for (k = 0; k < otp_len; k++) {
       if (strchr(modhex, otp[k]) == NULL) {
-        DBG("OTP contains non-modhex character at position %zu: 0x%02x", k, (unsigned char)otp[k]);
+        DBG("OTP contains non-modhex character at position %zu: 0x%02x",
+            k, (unsigned char)otp[k]);
         retval = PAM_AUTH_ERR;
         goto done;
       }
